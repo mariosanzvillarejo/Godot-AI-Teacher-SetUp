@@ -1,7 +1,62 @@
+import sys
+import subprocess
+import importlib
+
+# -------------------------------------------------
+# BOOTSTRAP — auto-instalación de dependencias
+# -------------------------------------------------
+
+_REQUIRED = {
+    "chromadb":              "chromadb",
+    "sentence_transformers": "sentence-transformers",
+    "requests":              "requests",
+    "tqdm":                  "tqdm",
+}
+
+def _check_ollama() -> bool:
+    """Devuelve True si ollama está disponible en el PATH."""
+    try:
+        result = subprocess.run(
+            ["ollama", "--version"],
+            capture_output=True, text=True
+        )
+        return result.returncode == 0
+    except FileNotFoundError:
+        return False
+
+def _bootstrap():
+    missing = []
+    for module, package in _REQUIRED.items():
+        try:
+            importlib.import_module(module)
+        except ImportError:
+            missing.append(package)
+
+    if missing:
+        print(f"\n[Bootstrap] Faltan dependencias: {', '.join(missing)}")
+        print("[Bootstrap] Instalando automáticamente con pip...\n")
+        subprocess.check_call(
+            [sys.executable, "-m", "pip", "install", "--quiet", *missing]
+        )
+        print("[Bootstrap] Dependencias instaladas correctamente.\n")
+    else:
+        print("[Bootstrap] Todas las dependencias de Python están instaladas.")
+
+    if not _check_ollama():
+        print("\n[Bootstrap] Ollama no está instalado o no se encuentra en el PATH.")
+        print("[Bootstrap] Descárgalo desde: https://ollama.com/download")
+        print("[Bootstrap] Instálalo y vuelve a ejecutar el script.\n")
+        sys.exit(1)
+    else:
+        print("[Bootstrap] Ollama detectado correctamente.")
+
+_bootstrap()
+
+# -------------------------------------------------
+
 import os
 import re
 import zipfile
-import subprocess
 import hashlib
 from pathlib import Path
 from html.parser import HTMLParser
@@ -15,31 +70,25 @@ from tqdm import tqdm
 # CONFIGURACIÓN
 # -------------------------------------------------
 
-# Nombre de ZIP "preferido" si existe exactamente con ese nombre.
 DEFAULT_ZIP_NAME = "godot-docs-master.zip"
-# Carpeta donde se buscará el ZIP (directorio actual del script).
 ZIP_SEARCH_DIR = "."
-# Palabra clave que debe contener el nombre del ZIP (sin distinguir mayúsculas).
 ZIP_KEYWORD = "godot"
 
-ZIP_PATH = None        # se resuelve dinámicamente con find_zip_file()
+ZIP_PATH = None
 EXTRACT_PATH = "docs"
 DB_PATH = "./godot_db"
 CONFIG_PATH = "config.txt"
 
-CHUNK_SIZE = 800       # caracteres por chunk
-CHUNK_OVERLAP = 150    # solapamiento entre chunks para no perder contexto
+CHUNK_SIZE = 800
+CHUNK_OVERLAP = 150
 
 MODEL_NAME = None
 OLLAMA_PORT = 11434
-OLLAMA_URL = None      # se construye tras seleccionar puerto
+OLLAMA_URL = None
 
 # -------------------------------------------------
 # TEXTOS / INTERNACIONALIZACIÓN
 # -------------------------------------------------
-# Todos los textos que se imprimen por consola viven aquí, organizados
-# por clave y por idioma. Para mostrar un texto se usa la función t(key, **kwargs),
-# que selecciona el idioma actual (LANGUAGE) y aplica formato si hace falta.
 
 TEXTS = {
     "select_language_title": {
@@ -48,36 +97,14 @@ TEXTS = {
         "fr": "\n=== Selecciona idioma / Select language ===",
         "ru": "\n=== Selecciona idioma / Select language ===",
     },
-    "select_language_opt1": {
-        "es": "1. Español",
-        "en": "1. Español",
-        "fr": "1. Español",
-        "ru": "1. Español",
-    },
-    "select_language_opt2": {
-        "es": "2. English",
-        "en": "2. English",
-        "fr": "2. English",
-        "ru": "2. English",
-    },
-    "select_language_opt3": {
-        "es": "3. Français",
-        "en": "3. Français",
-        "fr": "3. Français",
-        "ru": "3. Français",
-    },
+    "select_language_opt1": {"es": "1. Español", "en": "1. Español", "fr": "1. Español", "ru": "1. Español"},
+    "select_language_opt2": {"es": "2. English", "en": "2. English", "fr": "2. English", "ru": "2. English"},
+    "select_language_opt3": {"es": "3. Français", "en": "3. Français", "fr": "3. Français", "ru": "3. Français"},
     "select_language_opt4": {
-        "es": "4. Русский (наречие старинное)",
-        "en": "4. Русский (наречие старинное)",
-        "fr": "4. Русский (наречие старинное)",
-        "ru": "4. Русский (наречие старинное)",
+        "es": "4. Русский (наречие старинное)", "en": "4. Русский (наречие старинное)",
+        "fr": "4. Русский (наречие старинное)", "ru": "4. Русский (наречие старинное)",
     },
-    "select_language_prompt": {
-        "es": "Opción: ",
-        "en": "Option: ",
-        "fr": "Choix : ",
-        "ru": "Избери: ",
-    },
+    "select_language_prompt": {"es": "Opción: ", "en": "Option: ", "fr": "Choix : ", "ru": "Избери: "},
     "select_language_invalid": {
         "es": "Opción inválida, usando español por defecto.",
         "en": "Invalid option, using Spanish by default.",
@@ -85,34 +112,25 @@ TEXTS = {
         "ru": "Несть таковой опции, изберется язык гишпанский по обычаю.",
     },
     "ollama_port_title": {
-        "es": "\n=== Puerto de Ollama ===",
-        "en": "\n=== Ollama Port ===",
-        "fr": "\n=== Port d'Ollama ===",
-        "ru": "\n=== Врата (порт) Ollama ===",
+        "es": "\n=== Puerto de Ollama ===", "en": "\n=== Ollama Port ===",
+        "fr": "\n=== Port d'Ollama ===", "ru": "\n=== Врата (порт) Ollama ===",
     },
     "ollama_port_prompt": {
-        "es": "Puerto de Ollama [por defecto 11434]: ",
-        "en": "Ollama port [default 11434]: ",
-        "fr": "Port d'Ollama [par défaut 11434] : ",
-        "ru": "Врата Ollama [по обычаю 11434]: ",
+        "es": "Puerto de Ollama [por defecto 11434]: ", "en": "Ollama port [default 11434]: ",
+        "fr": "Port d'Ollama [par défaut 11434] : ", "ru": "Врата Ollama [по обычаю 11434]: ",
     },
     "ollama_port_invalid": {
-        "es": "Puerto inválido, usando 11434 por defecto.",
-        "en": "Invalid port, using 11434 by default.",
+        "es": "Puerto inválido, usando 11434 por defecto.", "en": "Invalid port, using 11434 by default.",
         "fr": "Port invalide, utilisation de 11434 par défaut.",
         "ru": "Несть таковых врат, изберутся 11434 по обычаю.",
     },
     "ollama_port_using": {
-        "es": "Usando Ollama en puerto {port}",
-        "en": "Using Ollama on port {port}",
-        "fr": "Utilisation d'Ollama sur le port {port}",
-        "ru": "Ollama употребляется чрез врата {port}",
+        "es": "Usando Ollama en puerto {port}", "en": "Using Ollama on port {port}",
+        "fr": "Utilisation d'Ollama sur le port {port}", "ru": "Ollama употребляется чрез врата {port}",
     },
     "select_model_title": {
-        "es": "\n=== Selecciona modelo de lenguaje ===",
-        "en": "\n=== Select language model ===",
-        "fr": "\n=== Sélectionnez le modèle de langage ===",
-        "ru": "\n=== Избери модель речения ===",
+        "es": "\n=== Selecciona modelo de lenguaje ===", "en": "\n=== Select language model ===",
+        "fr": "\n=== Sélectionnez le modèle de langage ===", "ru": "\n=== Избери модель речения ===",
     },
     "select_model_hint": {
         "es": "O escribe directamente el nombre del modelo (ej: phi3, gemma2...)",
@@ -120,17 +138,10 @@ TEXTS = {
         "fr": "Ou saisissez directement le nom du modèle (ex : phi3, gemma2...)",
         "ru": "Или впиши прямо имя модели (например: phi3, gemma2...)",
     },
-    "select_model_prompt": {
-        "es": "Opción: ",
-        "en": "Option: ",
-        "fr": "Choix : ",
-        "ru": "Избери: ",
-    },
+    "select_model_prompt": {"es": "Opción: ", "en": "Option: ", "fr": "Choix : ", "ru": "Избери: "},
     "select_model_chosen": {
-        "es": "Modelo seleccionado: {model}",
-        "en": "Selected model: {model}",
-        "fr": "Modèle sélectionné : {model}",
-        "ru": "Модель избранная: {model}",
+        "es": "Modelo seleccionado: {model}", "en": "Selected model: {model}",
+        "fr": "Modèle sélectionné : {model}", "ru": "Модель избранная: {model}",
     },
     "model_not_installed": {
         "es": "El modelo '{model}' no está instalado. ¿Descargarlo ahora? (s/n): ",
@@ -144,24 +155,14 @@ TEXTS = {
         "fr": "\nTéléchargement du modèle {model}... (cela peut prendre plusieurs minutes)",
         "ru": "\nСтяжается модель {model}... (сие может продлиться неколико минут)",
     },
-    "model_ready": {
-        "es": "Modelo listo.",
-        "en": "Model ready.",
-        "fr": "Modèle prêt.",
-        "ru": "Модель уготована.",
-    },
+    "model_ready": {"es": "Modelo listo.", "en": "Model ready.", "fr": "Modèle prêt.", "ru": "Модель уготована."},
     "model_continue_without_download": {
         "es": "Continuando sin descargar. El modelo debe estar disponible en Ollama.",
         "en": "Continuing without downloading. The model must be available in Ollama.",
         "fr": "Poursuite sans téléchargement. Le modèle doit être disponible dans Ollama.",
         "ru": "Шествуем далее без стяжания. Модель долженствует быти наличною во Ollama.",
     },
-    "main_title_bar": {
-        "es": "=" * 50,
-        "en": "=" * 50,
-        "fr": "=" * 50,
-        "ru": "=" * 50,
-    },
+    "main_title_bar": {"es": "=" * 50, "en": "=" * 50, "fr": "=" * 50, "ru": "=" * 50},
     "main_title": {
         "es": "   Godot Docs AI — Asistente Local con RAG",
         "en": "   Godot Docs AI — Local Assistant with RAG",
@@ -187,10 +188,8 @@ TEXTS = {
         "ru": "Нажми Ввод, дабы продолжити купно...",
     },
     "preparing_docs": {
-        "es": "\nPreparando documentación...",
-        "en": "\nPreparing documentation...",
-        "fr": "\nPréparation de la documentation...",
-        "ru": "\nГотовится поучение (документация)...",
+        "es": "\nPreparando documentación...", "en": "\nPreparing documentation...",
+        "fr": "\nPréparation de la documentation...", "ru": "\nГотовится поучение (документация)...",
     },
     "first_run_creating_db": {
         "es": "\nPrimera ejecución: creando base de datos vectorial.",
@@ -210,47 +209,24 @@ TEXTS = {
         "fr": "Base de données trouvée ({count} fragments indexés). Chargement direct.",
         "ru": "Сокровищница обретена ({count} частей внесено). Загружается прямо.",
     },
-    "assistant_ready_bar": {
-        "es": "=" * 50,
-        "en": "=" * 50,
-        "fr": "=" * 50,
-        "ru": "=" * 50,
-    },
+    "assistant_ready_bar": {"es": "=" * 50, "en": "=" * 50, "fr": "=" * 50, "ru": "=" * 50},
     "assistant_ready": {
-        "es": "Asistente listo. Escribe 'exit' para salir.",
-        "en": "Assistant ready. Type 'exit' to quit.",
+        "es": "Asistente listo. Escribe 'exit' para salir.", "en": "Assistant ready. Type 'exit' to quit.",
         "fr": "Assistant prêt. Tapez 'exit' pour quitter.",
         "ru": "Помощник уготован. Впиши 'exit', дабы изыти.",
     },
     "ask_question_prompt": {
-        "es": "Pregunta sobre Godot: ",
-        "en": "Question about Godot: ",
-        "fr": "Question sur Godot : ",
-        "ru": "Вопроси о Godot: ",
+        "es": "Pregunta sobre Godot: ", "en": "Question about Godot: ",
+        "fr": "Question sur Godot : ", "ru": "Вопроси о Godot: ",
     },
-    "exiting": {
-        "es": "\nSaliendo...",
-        "en": "\nExiting...",
-        "fr": "\nSortie...",
-        "ru": "\nИсходим...",
-    },
-    "farewell": {
-        "es": "¡Hasta luego!",
-        "en": "Goodbye!",
-        "fr": "Au revoir !",
-        "ru": "Прощай покамест!",
-    },
+    "exiting": {"es": "\nSaliendo...", "en": "\nExiting...", "fr": "\nSortie...", "ru": "\nИсходим..."},
+    "farewell": {"es": "¡Hasta luego!", "en": "Goodbye!", "fr": "Au revoir !", "ru": "Прощай покамест!"},
     "searching_docs": {
-        "es": "\nBuscando en la documentación...",
-        "en": "\nSearching the documentation...",
-        "fr": "\nRecherche dans la documentation...",
-        "ru": "\nИщется во поучении...",
+        "es": "\nBuscando en la documentación...", "en": "\nSearching the documentation...",
+        "fr": "\nRecherche dans la documentation...", "ru": "\nИщется во поучении...",
     },
     "separator_bar": {
-        "es": "-" * 50 + "\n",
-        "en": "-" * 50 + "\n",
-        "fr": "-" * 50 + "\n",
-        "ru": "-" * 50 + "\n",
+        "es": "-" * 50 + "\n", "en": "-" * 50 + "\n", "fr": "-" * 50 + "\n", "ru": "-" * 50 + "\n",
     },
     "zip_already_extracted": {
         "es": "ZIP ya extraído ({count} archivos encontrados), se omite extracción.",
@@ -283,23 +259,11 @@ TEXTS = {
         "ru": "Обретено неколико свитков, содержащих «{keyword}». Употребляется: «{zip_path}»",
     },
     "zip_extracting": {
-        "es": "\nExtrayendo '{zip_path}'...",
-        "en": "\nExtracting '{zip_path}'...",
-        "fr": "\nExtraction de '{zip_path}'...",
-        "ru": "\nРаспаковуется «{zip_path}»...",
+        "es": "\nExtrayendo '{zip_path}'...", "en": "\nExtracting '{zip_path}'...",
+        "fr": "\nExtraction de '{zip_path}'...", "ru": "\nРаспаковуется «{zip_path}»...",
     },
-    "zip_extracting_desc": {
-        "es": "Extrayendo",
-        "en": "Extracting",
-        "fr": "Extraction",
-        "ru": "Распаковуется",
-    },
-    "zip_extracting_unit": {
-        "es": "archivo",
-        "en": "file",
-        "fr": "fichier",
-        "ru": "хартия",
-    },
+    "zip_extracting_desc": {"es": "Extrayendo", "en": "Extracting", "fr": "Extraction", "ru": "Распаковуется"},
+    "zip_extracting_unit": {"es": "archivo", "en": "file", "fr": "fichier", "ru": "хартия"},
     "zip_extraction_complete": {
         "es": "Extracción completada. {total} archivos en '{extract_path}'.",
         "en": "Extraction complete. {total} files in '{extract_path}'.",
@@ -319,83 +283,41 @@ TEXTS = {
         "ru": "Удостоверися, яко свиток содержит поучение Godot.",
     },
     "files_found": {
-        "es": "\nArchivos encontrados: {count}",
-        "en": "\nFiles found: {count}",
-        "fr": "\nFichiers trouvés : {count}",
-        "ru": "\nХартий обретено: {count}",
+        "es": "\nArchivos encontrados: {count}", "en": "\nFiles found: {count}",
+        "fr": "\nFichiers trouvés : {count}", "ru": "\nХартий обретено: {count}",
     },
     "reading_files_desc": {
-        "es": "Leyendo archivos",
-        "en": "Reading files",
-        "fr": "Lecture des fichiers",
-        "ru": "Чтутся хартии",
+        "es": "Leyendo archivos", "en": "Reading files", "fr": "Lecture des fichiers", "ru": "Чтутся хартии",
     },
-    "reading_files_unit": {
-        "es": "archivo",
-        "en": "file",
-        "fr": "fichier",
-        "ru": "хартия",
-    },
+    "reading_files_unit": {"es": "archivo", "en": "file", "fr": "fichier", "ru": "хартия"},
     "valid_docs_loaded": {
-        "es": "Documentos válidos cargados: {count}",
-        "en": "Valid documents loaded: {count}",
-        "fr": "Documents valides chargés : {count}",
-        "ru": "Хартий годных загружено: {count}",
+        "es": "Documentos válidos cargados: {count}", "en": "Valid documents loaded: {count}",
+        "fr": "Documents valides chargés : {count}", "ru": "Хартий годных загружено: {count}",
     },
     "building_index": {
-        "es": "\nConstruyendo índice de vectores...",
-        "en": "\nBuilding vector index...",
-        "fr": "\nConstruction de l'index vectoriel...",
-        "ru": "\nСозидается указатель векторный...",
+        "es": "\nConstruyendo índice de vectores...", "en": "\nBuilding vector index...",
+        "fr": "\nConstruction de l'index vectoriel...", "ru": "\nСозидается указатель векторный...",
     },
     "chunking_docs": {
-        "es": "Dividiendo documentos en chunks...",
-        "en": "Splitting documents into chunks...",
-        "fr": "Division des documents en fragments...",
-        "ru": "Разделяются хартии на части...",
+        "es": "Dividiendo documentos en chunks...", "en": "Splitting documents into chunks...",
+        "fr": "Division des documents en fragments...", "ru": "Разделяются хартии на части...",
     },
-    "chunking_desc": {
-        "es": "Chunking",
-        "en": "Chunking",
-        "fr": "Fragmentation",
-        "ru": "Разделение",
-    },
-    "chunking_unit": {
-        "es": "doc",
-        "en": "doc",
-        "fr": "doc",
-        "ru": "хартия",
-    },
+    "chunking_desc": {"es": "Chunking", "en": "Chunking", "fr": "Fragmentation", "ru": "Разделение"},
+    "chunking_unit": {"es": "doc", "en": "doc", "fr": "doc", "ru": "хартия"},
     "total_chunks_generated": {
-        "es": "Total de chunks generados: {count}",
-        "en": "Total chunks generated: {count}",
-        "fr": "Total des fragments générés : {count}",
-        "ru": "Частей всего сотворено: {count}",
+        "es": "Total de chunks generados: {count}", "en": "Total chunks generated: {count}",
+        "fr": "Total des fragments générés : {count}", "ru": "Частей всего сотворено: {count}",
     },
     "all_chunks_already_indexed": {
-        "es": "Todos los chunks ya estaban indexados.",
-        "en": "All chunks were already indexed.",
-        "fr": "Tous les fragments étaient déjà indexés.",
-        "ru": "Все части уже бяху внесены.",
+        "es": "Todos los chunks ya estaban indexados.", "en": "All chunks were already indexed.",
+        "fr": "Tous les fragments étaient déjà indexés.", "ru": "Все части уже бяху внесены.",
     },
     "new_chunks_to_index": {
-        "es": "Chunks nuevos a indexar: {count}",
-        "en": "New chunks to index: {count}",
-        "fr": "Nouveaux fragments à indexer : {count}",
-        "ru": "Частей новых ко внесению: {count}",
+        "es": "Chunks nuevos a indexar: {count}", "en": "New chunks to index: {count}",
+        "fr": "Nouveaux fragments à indexer : {count}", "ru": "Частей новых ко внесению: {count}",
     },
-    "indexing_desc": {
-        "es": "Indexando",
-        "en": "Indexing",
-        "fr": "Indexation",
-        "ru": "Внесение",
-    },
-    "indexing_unit": {
-        "es": "batch",
-        "en": "batch",
-        "fr": "lot",
-        "ru": "связка",
-    },
+    "indexing_desc": {"es": "Indexando", "en": "Indexing", "fr": "Indexation", "ru": "Внесение"},
+    "indexing_unit": {"es": "batch", "en": "batch", "fr": "lot", "ru": "связка"},
     "indexing_complete": {
         "es": "\nIndexación completada. Total de chunks en DB: {count}",
         "en": "\nIndexing complete. Total chunks in DB: {count}",
@@ -421,10 +343,8 @@ TEXTS = {
         "ru": "Погрешность: Не удалося соединитися со Ollama на вратах {port}. Действует ли она?",
     },
     "ollama_unexpected_error": {
-        "es": "Error inesperado: {error}",
-        "en": "Unexpected error: {error}",
-        "fr": "Erreur inattendue : {error}",
-        "ru": "Погрешность нечаянная: {error}",
+        "es": "Error inesperado: {error}", "en": "Unexpected error: {error}",
+        "fr": "Erreur inattendue : {error}", "ru": "Погрешность нечаянная: {error}",
     },
     "config_not_found": {
         "es": "\nNo se encontró '{config_path}'. Vamos a configurar la aplicación.",
@@ -467,88 +387,49 @@ TEXTS = {
             "# ============================================================\n"
             "# Archivo de configuración de Godot Docs AI\n"
             "# ------------------------------------------------------------\n"
-            "# Este archivo se generó automáticamente con los valores que\n"
-            "# elegiste al iniciar la aplicación. Si quieres cambiar algún\n"
-            "# ajuste, edita el valor correspondiente y guarda el archivo.\n"
-            "# La próxima vez que ejecutes el script, no se te volverá a\n"
-            "# preguntar: se usarán directamente estos valores.\n"
+            "# Este archivo se generó automáticamente. Edita los valores y\n"
+            "# guarda el archivo para cambiar los ajustes sin que se vuelva\n"
+            "# a preguntar al iniciar.\n"
             "#\n"
-            "# language: idioma de la interfaz y de las respuestas.\n"
-            "#   Valores posibles: es | en | fr | ru\n"
-            "#   (es = español, en = inglés, fr = francés, ru = ruso arcaico)\n"
-            "#\n"
-            "# port: puerto donde escucha el servidor de Ollama.\n"
-            "#   Valor por defecto: 11434\n"
-            "#\n"
-            "# model: nombre exacto del modelo de Ollama a utilizar.\n"
-            "#   Ejemplos: llama3.2 | llama3.1 | qwen2.5 | mistral | glm4:latest\n"
-            "#   (también puede ser cualquier otro modelo instalado en Ollama)\n"
+            "# language: es | en | fr | ru\n"
+            "# port: puerto de Ollama (por defecto 11434)\n"
+            "# model: nombre del modelo (ej: llama3.2, mistral, qwen2.5)\n"
             "# ============================================================\n"
         ),
         "en": (
             "# ============================================================\n"
             "# Godot Docs AI configuration file\n"
             "# ------------------------------------------------------------\n"
-            "# This file was generated automatically with the values you\n"
-            "# chose when starting the application. If you want to change\n"
-            "# any setting, edit the corresponding value and save the file.\n"
-            "# The next time you run the script, you will not be asked\n"
-            "# again: these values will be used directly.\n"
+            "# Auto-generated. Edit values and save to change settings\n"
+            "# without being asked again on startup.\n"
             "#\n"
-            "# language: interface and answer language.\n"
-            "#   Possible values: es | en | fr | ru\n"
-            "#   (es = Spanish, en = English, fr = French, ru = archaic Russian)\n"
-            "#\n"
-            "# port: port where the Ollama server listens.\n"
-            "#   Default value: 11434\n"
-            "#\n"
-            "# model: exact name of the Ollama model to use.\n"
-            "#   Examples: llama3.2 | llama3.1 | qwen2.5 | mistral | glm4:latest\n"
-            "#   (any other model installed in Ollama also works)\n"
+            "# language: es | en | fr | ru\n"
+            "# port: Ollama port (default 11434)\n"
+            "# model: model name (e.g.: llama3.2, mistral, qwen2.5)\n"
             "# ============================================================\n"
         ),
         "fr": (
             "# ============================================================\n"
-            "# Fichier de configuration de Godot Docs AI\n"
+            "# Fichier de configuration Godot Docs AI\n"
             "# ------------------------------------------------------------\n"
-            "# Ce fichier a été généré automatiquement avec les valeurs que\n"
-            "# vous avez choisies au démarrage de l'application. Si vous\n"
-            "# souhaitez modifier un réglage, éditez la valeur correspondante\n"
-            "# et enregistrez le fichier. La prochaine fois que vous\n"
-            "# exécuterez le script, ces valeurs seront utilisées directement.\n"
+            "# Généré automatiquement. Modifiez et enregistrez pour changer\n"
+            "# les paramètres sans être interrogé au démarrage.\n"
             "#\n"
-            "# language : langue de l'interface et des réponses.\n"
-            "#   Valeurs possibles : es | en | fr | ru\n"
-            "#   (es = espagnol, en = anglais, fr = français, ru = russe archaïque)\n"
-            "#\n"
-            "# port : port sur lequel le serveur Ollama écoute.\n"
-            "#   Valeur par défaut : 11434\n"
-            "#\n"
-            "# model : nom exact du modèle Ollama à utiliser.\n"
-            "#   Exemples : llama3.2 | llama3.1 | qwen2.5 | mistral | glm4:latest\n"
-            "#   (tout autre modèle installé dans Ollama fonctionne aussi)\n"
+            "# language: es | en | fr | ru\n"
+            "# port: port Ollama (défaut 11434)\n"
+            "# model: nom du modèle (ex: llama3.2, mistral, qwen2.5)\n"
             "# ============================================================\n"
         ),
         "ru": (
             "# ============================================================\n"
             "# Хартия устроения Godot Docs AI\n"
             "# ------------------------------------------------------------\n"
-            "# Сия хартия сотворена сама собою со уставами, кои ты избрал\n"
-            "# при первом тщании приложения. Аще восхощеши изменити некий\n"
-            "# устав, исправи подобающее значение и сохрани хартию. В\n"
-            "# следующий раз вопрошений не будет: употребятся прямо сии\n"
-            "# значения.\n"
+            "# Сотворена сама собою. Правь значения и сохраняй, дабы\n"
+            "# изменити уставы без вопрошений при запуске.\n"
             "#\n"
-            "# language: язык лица (интерфейса) и ответов.\n"
-            "#   Возможные значения: es | en | fr | ru\n"
-            "#   (es = гишпанский, en = аглицкий, fr = франкский, ru = русский старинный)\n"
-            "#\n"
-            "# port: врата, на коих внимает служитель Ollama.\n"
-            "#   Значение по обычаю: 11434\n"
-            "#\n"
-            "# model: имя точное модели Ollama, юже подобает употребити.\n"
-            "#   Примеры: llama3.2 | llama3.1 | qwen2.5 | mistral | glm4:latest\n"
-            "#   (тако же годна всяка иная модель, водворенная во Ollama)\n"
+            "# language: es | en | fr | ru\n"
+            "# port: врата Ollama (по обычаю 11434)\n"
+            "# model: имя модели (напр.: llama3.2, mistral, qwen2.5)\n"
             "# ============================================================\n"
         ),
     },
@@ -556,8 +437,6 @@ TEXTS = {
 
 
 def t(key: str, **kwargs) -> str:
-    """Devuelve el texto correspondiente a `key` en el idioma actual (LANGUAGE),
-    aplicando formato con los argumentos dados si los hay."""
     entry = TEXTS.get(key, {})
     text = entry.get(LANGUAGE, entry.get("es", key))
     if kwargs:
@@ -568,12 +447,10 @@ def t(key: str, **kwargs) -> str:
     return text
 
 # -------------------------------------------------
-# LIMPIEZA DE HTML
+# LIMPIEZA DE HTML / RST
 # -------------------------------------------------
 
 class HTMLStripper(HTMLParser):
-    """Extrae solo el texto de un HTML, ignorando tags y scripts."""
-
     def __init__(self):
         super().__init__()
         self.reset()
@@ -594,7 +471,6 @@ class HTMLStripper(HTMLParser):
 
     def get_text(self):
         text = " ".join(self._fed)
-        # Eliminar espacios múltiples y saltos de línea excesivos
         text = re.sub(r"\s+", " ", text)
         return text.strip()
 
@@ -605,21 +481,17 @@ def clean_html(raw_html: str) -> str:
         stripper.feed(raw_html)
         return stripper.get_text()
     except Exception:
-        # Fallback: regex básico
         clean = re.sub(r"<[^>]+>", " ", raw_html)
         clean = re.sub(r"\s+", " ", clean)
         return clean.strip()
 
 
 def clean_rst(raw_rst: str) -> str:
-    """Limpieza ligera de archivos .rst (formato usado por la documentación
-    oficial de Godot): elimina directivas y marcado típico de reStructuredText
-    sin intentar un parseo completo."""
     text = raw_rst
-    text = re.sub(r"^\.\. .*$", " ", text, flags=re.MULTILINE)   # directivas ".. algo::"
-    text = re.sub(r":[a-zA-Z0-9_\-]+:`([^`]*)`", r"\1", text)     # roles :ref:`texto`
-    text = re.sub(r"`{1,2}([^`]*)`{1,2}", r"\1", text)            # `code` o ``code``
-    text = re.sub(r"[=\-~^\"'#*+]{4,}", " ", text)                # líneas de subrayado de títulos
+    text = re.sub(r"^\.\. .*$", " ", text, flags=re.MULTILINE)
+    text = re.sub(r":[a-zA-Z0-9_\-]+:`([^`]*)`", r"\1", text)
+    text = re.sub(r"`{1,2}([^`]*)`{1,2}", r"\1", text)
+    text = re.sub(r"[=\-~^\"'#*+]{4,}", " ", text)
     text = re.sub(r"\s+", " ", text)
     return text.strip()
 
@@ -629,7 +501,6 @@ def clean_text(text: str, kind: str) -> str:
         text = clean_html(text)
     elif kind == "rst":
         text = clean_rst(text)
-    # Eliminar líneas que solo tienen puntuación o están vacías
     lines = [l.strip() for l in text.splitlines()]
     lines = [l for l in lines if len(l) > 20]
     return "\n".join(lines)
@@ -642,15 +513,12 @@ LANGUAGE = "es"
 
 def select_language():
     global LANGUAGE
-
     print(t("select_language_title"))
     print(t("select_language_opt1"))
     print(t("select_language_opt2"))
     print(t("select_language_opt3"))
     print(t("select_language_opt4"))
-
     choice = input(t("select_language_prompt")).strip()
-
     if choice == "1":
         LANGUAGE = "es"
     elif choice == "2":
@@ -669,10 +537,8 @@ def select_language():
 
 def select_port():
     global OLLAMA_PORT, OLLAMA_URL
-
     print(t("ollama_port_title"))
     port_input = input(t("ollama_port_prompt")).strip()
-
     if port_input == "":
         OLLAMA_PORT = 11434
     else:
@@ -681,7 +547,6 @@ def select_port():
         except ValueError:
             print(t("ollama_port_invalid"))
             OLLAMA_PORT = 11434
-
     OLLAMA_URL = f"http://localhost:{OLLAMA_PORT}/api/generate"
     print(t("ollama_port_using", port=OLLAMA_PORT))
 
@@ -699,41 +564,30 @@ AVAILABLE_MODELS = {
 
 def check_model_exists(model_name):
     try:
-        result = subprocess.run(
-            ["ollama", "list"],
-            capture_output=True,
-            text=True
-        )
+        result = subprocess.run(["ollama", "list"], capture_output=True, text=True)
         return model_name.split(":")[0] in result.stdout
     except Exception:
         return False
-
 
 def pull_model(model_name):
     print(t("model_downloading", model=model_name))
     subprocess.run(["ollama", "pull", model_name])
     print(t("model_ready"))
 
-
 def select_model():
     global MODEL_NAME
-
     print(t("select_model_title"))
     for key, name in AVAILABLE_MODELS.items():
         print(f"{key}. {name}")
     print(t("select_model_hint"))
-
     choice = input(t("select_model_prompt")).strip()
-
     if choice in AVAILABLE_MODELS:
         MODEL_NAME = AVAILABLE_MODELS[choice]
     elif choice != "":
         MODEL_NAME = choice
     else:
         MODEL_NAME = "llama3.2"
-
     print(t("select_model_chosen", model=MODEL_NAME))
-
     if not check_model_exists(MODEL_NAME):
         download = input(t("model_not_installed", model=MODEL_NAME)).strip().lower()
         if download in ("s", "y", "si", "sí", "yes", "д", "да"):
@@ -742,19 +596,15 @@ def select_model():
             print(t("model_continue_without_download"))
 
 # -------------------------------------------------
-# CONFIG.TXT (persistencia de ajustes)
+# CONFIG.TXT
 # -------------------------------------------------
 
 VALID_LANGUAGES = {"es", "en", "fr", "ru"}
 
-
 def config_exists() -> bool:
     return os.path.isfile(CONFIG_PATH)
 
-
 def read_config() -> dict:
-    """Lee config.txt y devuelve un dict con las claves language/port/model.
-    Ignora líneas vacías y comentarios (las que empiezan por '#')."""
     values = {}
     with open(CONFIG_PATH, "r", encoding="utf-8") as f:
         for line in f:
@@ -767,52 +617,36 @@ def read_config() -> dict:
             values[key.strip().lower()] = value.strip()
     return values
 
-
 def load_config() -> bool:
-    """Intenta cargar idioma, puerto y modelo desde config.txt.
-    Devuelve True si la configuración se cargó correctamente, False en
-    caso contrario (archivo ausente o corrupto)."""
     global LANGUAGE, OLLAMA_PORT, OLLAMA_URL, MODEL_NAME
-
     try:
         values = read_config()
-
         language = values.get("language", "es").strip().lower()
         if language not in VALID_LANGUAGES:
             language = "es"
-
         try:
             port = int(values.get("port", "11434"))
         except ValueError:
             port = 11434
-
         model = values.get("model", "").strip() or "llama3.2"
-
         LANGUAGE = language
         OLLAMA_PORT = port
         OLLAMA_URL = f"http://localhost:{OLLAMA_PORT}/api/generate"
         MODEL_NAME = model
-
         print(t("config_found", config_path=CONFIG_PATH))
         print(t("config_loaded", language=LANGUAGE, port=OLLAMA_PORT, model=MODEL_NAME))
-
         if not check_model_exists(MODEL_NAME):
             download = input(t("model_not_installed", model=MODEL_NAME)).strip().lower()
             if download in ("s", "y", "si", "sí", "yes", "д", "да"):
                 pull_model(MODEL_NAME)
             else:
                 print(t("model_continue_without_download"))
-
         return True
     except Exception as e:
         print(t("config_read_error", config_path=CONFIG_PATH, error=e))
         return False
 
-
 def save_config():
-    """Guarda en config.txt la configuración actual (idioma/puerto/modelo)
-    precedida de una cabecera explicativa en el idioma seleccionado,
-    indicando los valores válidos para cada ajuste."""
     try:
         header = t("config_header")
         with open(CONFIG_PATH, "w", encoding="utf-8") as f:
@@ -825,20 +659,11 @@ def save_config():
     except Exception as e:
         print(t("config_save_error", config_path=CONFIG_PATH, error=e))
 
-
 def setup_config():
-    """Punto de entrada de configuración: si existe config.txt intenta
-    cargarlo; si no existe o está corrupto, pregunta todos los ajustes
-    al usuario (idioma, puerto, modelo) y los guarda en config.txt."""
     if config_exists() and load_config():
         return
-
-    if config_exists():
-        # El archivo existía pero no se pudo leer correctamente
-        pass
-    else:
+    if not config_exists():
         print(t("config_not_found", config_path=CONFIG_PATH))
-
     select_language()
     select_port()
     select_model()
@@ -886,7 +711,7 @@ embedding_model = SentenceTransformer("all-MiniLM-L6-v2")
 chroma_client = chromadb.PersistentClient(path=DB_PATH)
 collection = chroma_client.get_or_create_collection(
     "godot_docs",
-    metadata={"hnsw:space": "cosine"}   # distancia coseno, más precisa para texto
+    metadata={"hnsw:space": "cosine"}
 )
 
 # -------------------------------------------------
@@ -894,7 +719,6 @@ collection = chroma_client.get_or_create_collection(
 # -------------------------------------------------
 
 def db_exists() -> bool:
-    """Verifica que la DB existe y tiene documentos indexados."""
     if not os.path.exists(DB_PATH):
         return False
     try:
@@ -903,33 +727,21 @@ def db_exists() -> bool:
     except Exception:
         return False
 
-
 def chunk_text(text: str, size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) -> list[str]:
-    """
-    Divide el texto en chunks con solapamiento.
-    El solapamiento evita perder contexto en los bordes de cada chunk.
-    """
     chunks = []
     start = 0
     text_len = len(text)
-
     while start < text_len:
         end = min(start + size, text_len)
         chunk = text[start:end].strip()
-
-        if len(chunk) > 50:   # descartar chunks demasiado pequeños
+        if len(chunk) > 50:
             chunks.append(chunk)
-
         if end == text_len:
             break
-
         start += size - overlap
-
     return chunks
 
-
 def make_id(source: str, index: int) -> str:
-    """Genera un ID único y reproducible para cada chunk."""
     raw = f"{source}_{index}"
     return hashlib.md5(raw.encode()).hexdigest()
 
@@ -938,62 +750,38 @@ def make_id(source: str, index: int) -> str:
 # -------------------------------------------------
 
 def find_zip_file() -> str:
-    """
-    Busca en ZIP_SEARCH_DIR un archivo .zip cuyo nombre contenga ZIP_KEYWORD
-    ("godot"), sin distinguir mayúsculas/minúsculas. No exige que el nombre
-    sea exactamente "godot-docs-master.zip": basta con que la palabra clave
-    aparezca en cualquier parte del nombre (p. ej. "Godot_Docs_4.3.zip",
-    "godot-docs-master.zip", "mis-apuntes-godot.zip", etc.).
-
-    Si existe un archivo con el nombre exacto DEFAULT_ZIP_NAME, se prioriza.
-    Si hay varias coincidencias, se usa la primera en orden alfabético y se
-    avisa al usuario.
-    """
     search_dir = Path(ZIP_SEARCH_DIR)
-
-    # 1) Prioridad: nombre exacto por defecto
     default_path = search_dir / DEFAULT_ZIP_NAME
     if default_path.is_file():
         return str(default_path)
-
-    # 2) Cualquier .zip cuyo nombre contenga la palabra clave
     candidates = sorted(
         f for f in search_dir.glob("*.zip")
         if ZIP_KEYWORD.lower() in f.name.lower()
     )
-
     if not candidates:
         return ""
-
     if len(candidates) > 1:
         print(t("zip_multiple_found", keyword=ZIP_KEYWORD, zip_path=candidates[0]))
-
     return str(candidates[0])
-
 
 def extract_zip_if_needed():
     global ZIP_PATH
-
     if os.path.exists(EXTRACT_PATH):
         existing = list(Path(EXTRACT_PATH).rglob("*"))
         if len(existing) > 5:
             print(t("zip_already_extracted", count=len(existing)))
             return
-
     ZIP_PATH = find_zip_file()
-
     if not ZIP_PATH:
         print(t("zip_not_found", keyword=ZIP_KEYWORD, search_dir=ZIP_SEARCH_DIR))
         print(t("zip_not_found_hint"))
         exit(1)
-
     print(t("zip_found_using", zip_path=ZIP_PATH))
     print(t("zip_extracting", zip_path=ZIP_PATH))
     with zipfile.ZipFile(ZIP_PATH, "r") as zip_ref:
         members = zip_ref.infolist()
         for member in tqdm(members, desc=t("zip_extracting_desc"), unit=t("zip_extracting_unit")):
             zip_ref.extract(member, EXTRACT_PATH)
-
     total = len(list(Path(EXTRACT_PATH).rglob("*")))
     print(t("zip_extraction_complete", total=total, extract_path=EXTRACT_PATH))
 
@@ -1001,32 +789,21 @@ def extract_zip_if_needed():
 # CARGA DE ARCHIVOS
 # -------------------------------------------------
 
-# La documentación oficial de Godot (godot-docs) se distribuye
-# principalmente en formato .rst (reStructuredText), además de
-# .md/.txt/.html según la fuente. Se soportan todos.
 SUPPORTED_EXTENSIONS = {".txt", ".md", ".html", ".htm", ".rst"}
 
 def load_files() -> list[dict]:
-    """
-    Carga todos los archivos de texto/html/rst de forma recursiva.
-    Limpia el HTML o el RST antes de devolverlo.
-    """
     docs = []
     all_files = [
         f for f in Path(EXTRACT_PATH).rglob("*")
         if f.is_file() and f.suffix.lower() in SUPPORTED_EXTENSIONS
     ]
-
     if not all_files:
         print(t("files_not_found", extract_path=EXTRACT_PATH))
         print(t("files_not_found_hint"))
         exit(1)
-
     print(t("files_found", count=len(all_files)))
-
     is_html_ext = {".html", ".htm"}
     is_rst_ext = {".rst"}
-
     for f in tqdm(all_files, desc=t("reading_files_desc"), unit=t("reading_files_unit")):
         try:
             raw = f.read_text(encoding="utf-8", errors="ignore")
@@ -1038,14 +815,11 @@ def load_files() -> list[dict]:
             else:
                 kind = "plain"
             cleaned = clean_text(raw, kind)
-
-            if len(cleaned) < 100:   # ignorar archivos casi vacíos
+            if len(cleaned) < 100:
                 continue
-
             docs.append({"text": cleaned, "source": str(f)})
-        except Exception as e:
-            pass   # ignorar archivos no legibles
-
+        except Exception:
+            pass
     print(t("valid_docs_loaded", count=len(docs)))
     return docs
 
@@ -1054,18 +828,10 @@ def load_files() -> list[dict]:
 # -------------------------------------------------
 
 def build_index(docs: list[dict]):
-    """
-    Indexa todos los documentos en ChromaDB.
-    - Genera chunks con solapamiento
-    - Codifica embeddings en batch para mayor velocidad
-    - Omite IDs ya existentes para permitir reindexación parcial
-    """
     print(t("building_index"))
-
     all_chunks = []
     all_sources = []
     all_ids = []
-
     print(t("chunking_docs"))
     for doc in tqdm(docs, desc=t("chunking_desc"), unit=t("chunking_unit")):
         chunks = chunk_text(doc["text"])
@@ -1074,58 +840,40 @@ def build_index(docs: list[dict]):
             all_chunks.append(chunk)
             all_sources.append(doc["source"])
             all_ids.append(chunk_id)
-
     print(t("total_chunks_generated", count=len(all_chunks)))
-
-    # Filtrar IDs ya existentes en la DB (por si se reindexó parcialmente)
     existing_ids = set()
     try:
         existing = collection.get(ids=all_ids)
         existing_ids = set(existing["ids"])
     except Exception:
         pass
-
-    new_chunks = []
-    new_sources = []
-    new_ids = []
+    new_chunks, new_sources, new_ids = [], [], []
     for chunk, source, cid in zip(all_chunks, all_sources, all_ids):
         if cid not in existing_ids:
             new_chunks.append(chunk)
             new_sources.append(source)
             new_ids.append(cid)
-
     if not new_chunks:
         print(t("all_chunks_already_indexed"))
         return
-
     print(t("new_chunks_to_index", count=len(new_chunks)))
-
-    # Codificar en batches para no saturar la RAM
     BATCH_SIZE = 128
     total_batches = (len(new_chunks) + BATCH_SIZE - 1) // BATCH_SIZE
-
     for batch_i in tqdm(range(total_batches), desc=t("indexing_desc"), unit=t("indexing_unit")):
         start = batch_i * BATCH_SIZE
         end = min(start + BATCH_SIZE, len(new_chunks))
-
         batch_chunks = new_chunks[start:end]
         batch_sources = new_sources[start:end]
         batch_ids = new_ids[start:end]
-
-        # Calcular embeddings del batch completo de una vez (mucho más rápido)
         embeddings = embedding_model.encode(
-            batch_chunks,
-            show_progress_bar=False,
-            batch_size=32
+            batch_chunks, show_progress_bar=False, batch_size=32
         ).tolist()
-
         collection.add(
             embeddings=embeddings,
             documents=batch_chunks,
             metadatas=[{"source": s} for s in batch_sources],
             ids=batch_ids
         )
-
     print(t("indexing_complete", count=collection.count()))
 
 # -------------------------------------------------
@@ -1133,12 +881,8 @@ def build_index(docs: list[dict]):
 # -------------------------------------------------
 
 def search(query: str, k: int = 6) -> list[str]:
-    """Busca los k chunks más relevantes para la consulta."""
     q_emb = embedding_model.encode(query).tolist()
-    results = collection.query(
-        query_embeddings=[q_emb],
-        n_results=k
-    )
+    results = collection.query(query_embeddings=[q_emb], n_results=k)
     return results["documents"][0]
 
 # -------------------------------------------------
@@ -1147,11 +891,10 @@ def search(query: str, k: int = 6) -> list[str]:
 
 def check_ollama_running() -> bool:
     try:
-        r = requests.get(f"http://localhost:{OLLAMA_PORT}", timeout=3)
+        requests.get(f"http://localhost:{OLLAMA_PORT}", timeout=3)
         return True
     except Exception:
         return False
-
 
 def ask_ollama(question: str, context: str) -> str:
     prompt = f"""{get_system_prompt()}
@@ -1165,7 +908,6 @@ def ask_ollama(question: str, context: str) -> str:
 Pregunta: {question}
 
 Respuesta:"""
-
     try:
         response = requests.post(
             OLLAMA_URL,
@@ -1173,10 +915,7 @@ Respuesta:"""
                 "model": MODEL_NAME,
                 "prompt": prompt,
                 "stream": False,
-                "options": {
-                    "temperature": 0.2,      # más determinista para documentación técnica
-                    "num_predict": 1024,
-                }
+                "options": {"temperature": 0.2, "num_predict": 1024}
             },
             timeout=120
         )
@@ -1236,14 +975,11 @@ if __name__ == "__main__":
         except (EOFError, KeyboardInterrupt):
             print(t("exiting"))
             break
-
         if not q:
             continue
-
         if q.lower() in ("exit", "quit", "salir"):
             print(t("farewell"))
             break
-
         print(t("searching_docs"))
         answer = ask(q)
         print("\n" + answer + "\n")
